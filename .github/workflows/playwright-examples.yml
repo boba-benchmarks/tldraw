@@ -29,7 +29,7 @@ jobs:
     uses: ./.github/workflows/ci-changes.yml
     with:
       workflow: playwright-examples.yml
-      job: Examples shard 1
+      job: Examples
       ignore-docs: true
       filters: |
         match:
@@ -41,15 +41,11 @@ jobs:
           - 'pnpm-lock.yaml'
 
   build:
-    name: Examples shard ${{ matrix.shard }}
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
+    name: Examples
     needs: check
     if: needs.check.outputs.relevant == 'true'
     timeout-minutes: 20
-    runs-on: ubuntu-latest-32-cores-open
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'coldtea-boba-outside' || 'coldtea-boba' }}
 
     steps:
       - name: Check out ${{ github.ref }} at ${{ github.sha }}
@@ -65,8 +61,11 @@ jobs:
         run: pnpm exec turbo run refresh-assets && cd apps/examples && pnpm build
 
       - name: Run Playwright tests
-        run: pnpm e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
-        working-directory: apps/examples
+        uses: coldteadotai/boba@v1
+        with:
+          command: pnpm e2e
+          working-directory: apps/examples
+          config: apps/examples/e2e/playwright.config.ts
         env:
           GITHUB_REF_NAME: ${{ github.ref_name }}
           GIT_COMMIT: ${{ github.sha }}
@@ -74,8 +73,8 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: playwright-report-${{ matrix.shard }}
-          path: apps/examples/playwright-report
+          name: playwright-report
+          path: ${{ runner.temp }}/boba-report
           retention-days: 30
 
       - uses: shallwefootball/s3-upload-action@0d261a6f15b3b2e209dfebdecace4b100c04f95b # master
@@ -89,7 +88,7 @@ jobs:
           aws_key_id: ${{ secrets.AWS_S3_KEY_ID }}
           aws_secret_access_key: ${{ secrets.AWS_S3_SECRET_KEY}}
           aws_bucket: playwright.tldraw.xyz
-          source_dir: apps/examples/playwright-report
+          source_dir: ${{ runner.temp }}/boba-report
 
       - name: Log report to summary
         if: always()
